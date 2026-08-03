@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
 	"sync"
 
@@ -79,7 +80,12 @@ func main() {
 			return err
 		}
 
-		nodes.AddNodes(body["topology"].(map[string][]string))
+		val, ok := body["topology"].(map[string][]string)
+		if !ok {
+			return errors.New("failed to convert")
+		}
+
+		nodes.AddNodes(val)
 
 		// Update the message type to return back.
 		body["type"] = "topology_ok"
