@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"log"
 	"sync"
 
@@ -20,6 +19,14 @@ func (s *safeRecord) Append(number int) {
 	s.numbers = append(s.numbers, number)
 }
 
+func (s *safeRecord) Snapshot() []int {
+	s.lock.RLock()
+	defer s.lock.RUnlock()
+	numbers := make([]int, len(s.numbers))
+	copy(numbers, s.numbers)
+	return numbers
+}
+
 type safeMap struct {
 	lock    sync.RWMutex
 	nodeMap map[string][]string
@@ -31,67 +38,77 @@ func (s *safeMap) AddNodes(nodes map[string][]string) {
 	s.nodeMap = nodes
 }
 
+type broadcastRequest struct {
+	Type    string `json:"type"`
+	Message int    `json:"message"`
+}
+
+type readRequest struct {
+	Type string `json:"type"`
+}
+
+type topologyRequest struct {
+	Type     string              `json:"type"`
+	Topology map[string][]string `json:"topology"`
+}
+
+type broadcastResponse struct {
+	Type string `json:"type"`
+}
+
+type readResponse struct {
+	Type     string `json:"type"`
+	Messages []int  `json:"messages"`
+}
+
+type topologyResponse struct {
+	Type string `json:"type"`
+}
+
+func decodeBody[T any](msg maelstrom.Message) (T, error) {
+	var body T
+	err := json.Unmarshal(msg.Body, &body)
+	return body, err
+}
+
 func main() {
 	n := maelstrom.NewNode()
 
-	records := &safeRecord{numbers: make([]int, 0), lock: sync.RWMutex{}}
-	nodes := &safeMap{nodeMap: make(map[string][]string), lock: sync.RWMutex{}}
+	records := &safeRecord{numbers: make([]int, 0)}
+	nodes := &safeMap{nodeMap: make(map[string][]string)}
 
 	// Broadcast handling
 	n.Handle("broadcast", func(msg maelstrom.Message) error {
-		// Unmarshal the message body as an loosely-typed map.
-		var body map[string]any
-		if err := json.Unmarshal(msg.Body, &body); err != nil {
+		body, err := decodeBody[broadcastRequest](msg)
+		if err != nil {
 			return err
 		}
 
-		// Append to the array
-		records.Append(body["message"].(int))
+		records.Append(body.Message)
 
-		// Update the message type to return back.
-		body["type"] = "broadcast_ok"
-
-		// Return the message to the callee
-		return n.Reply(msg, body)
+		return n.Reply(msg, broadcastResponse{Type: "broadcast_ok"})
 	})
 
 	n.Handle("read", func(msg maelstrom.Message) error {
-		// Unmarshal the message body as an loosely-typed map.
-		var body map[string]any
-		if err := json.Unmarshal(msg.Body, &body); err != nil {
+		if _, err := decodeBody[readRequest](msg); err != nil {
 			return err
 		}
 
-		// Append to the array
-		records.Append(body["message"].(int))
-
-		// Update the message type to return back.
-		body["type"] = "read_ok"
-		body["messages"] = records.numbers
-
-		// Return the message to the callee
-		return n.Reply(msg, body)
+		return n.Reply(msg, readResponse{
+			Type:     "read_ok",
+			Messages: records.Snapshot(),
+		})
 	})
 
 	n.Handle("topology", func(msg maelstrom.Message) error {
-		// Unmarshal the message body as an loosely-typed map.
-		var body map[string]any
-		if err := json.Unmarshal(msg.Body, &body); err != nil {
+		body, err := decodeBody[topologyRequest](msg)
+		if err != nil {
 			return err
 		}
 
-		val, ok := body["topology"].(map[string][]string)
-		if !ok {
-			return errors.New("failed to convert")
-		}
+		nodes.AddNodes(body.Topology)
 
-		nodes.AddNodes(val)
-
-		// Update the message type to return back.
-		body["type"] = "topology_ok"
-
-		// Return the message to the callee
-		return n.Reply(msg, body)
+		return n.Reply(msg, topologyResponse{Type: "topology_ok"})
 	})
 
 	if err := n.Run(); err != nil {
