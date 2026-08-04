@@ -9,7 +9,7 @@ type messageSender interface {
 
 type broadcaster struct {
 	sender   messageSender
-	records  messageSet
+	records  safeRecord
 	topology topology
 }
 
@@ -45,13 +45,13 @@ func (b *broadcaster) Messages() []int {
 	return b.records.Snapshot()
 }
 
-type messageSet struct {
+type safeRecord struct {
 	lock    sync.RWMutex
 	numbers []int
 	seen    map[int]struct{}
 }
 
-func (s *messageSet) Add(number int) bool {
+func (s *safeRecord) Add(number int) bool {
 	s.lock.Lock()
 	defer s.lock.Unlock()
 	if s.seen == nil {
@@ -65,7 +65,7 @@ func (s *messageSet) Add(number int) bool {
 	return true
 }
 
-func (s *messageSet) Snapshot() []int {
+func (s *safeRecord) Snapshot() []int {
 	s.lock.RLock()
 	defer s.lock.RUnlock()
 	numbers := make([]int, len(s.numbers))
