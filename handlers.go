@@ -9,9 +9,7 @@ func registerHandlers(node *maelstrom.Node, broadcast *broadcaster) {
 			return err
 		}
 
-		if err := broadcast.Receive(body.Message, msg.Src); err != nil {
-			return err
-		}
+		broadcast.Receive(body.Message, msg.Src)
 
 		return node.Reply(msg, broadcastResponse{Type: "broadcast_ok"})
 	})
@@ -22,7 +20,21 @@ func registerHandlers(node *maelstrom.Node, broadcast *broadcaster) {
 			return err
 		}
 
-		return broadcast.Receive(body.Message, msg.Src)
+		broadcast.Receive(body.Message, msg.Src)
+		return node.Send(msg.Src, replicateResponse{
+			Type:       "replicate_ok",
+			DeliveryID: body.DeliveryID,
+		})
+	})
+
+	node.Handle("replicate_ok", func(msg maelstrom.Message) error {
+		body, err := decodeBody[replicateResponse](msg)
+		if err != nil {
+			return err
+		}
+
+		broadcast.acknowledge(body.DeliveryID)
+		return nil
 	})
 
 	node.Handle("read", func(msg maelstrom.Message) error {

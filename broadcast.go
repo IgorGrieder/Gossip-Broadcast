@@ -1,43 +1,43 @@
 package main
 
 import (
+	"context"
 	"sync"
 
 	maelstrom "github.com/jepsen-io/maelstrom/demo/go"
 )
 
 type broadcaster struct {
-	node     *maelstrom.Node
-	records  safeRecord
-	topology topology
+	node             *maelstrom.Node
+	ctx              context.Context
+	records          safeRecord
+	topology         topology
+	acknowledgements acknowledgements
 }
 
 func (b *broadcaster) SetTopology(nodes map[string][]string) {
 	b.topology.Set(nodes)
 }
 
-func (b *broadcaster) Receive(message int, source string) error {
+func (b *broadcaster) Receive(message int, source string) {
 	if !b.records.Add(message) {
-		return nil
+		return
 	}
 
 	for _, neighbor := range b.topology.Neighbors(b.node.ID()) {
 		if neighbor == source {
 			continue
 		}
-		if err := b.node.Send(neighbor, replicateRequest{
-			Type:    "replicate",
-			Message: message,
-		}); err != nil {
-			return err
-		}
+		go b.replicate(neighbor, message)
 	}
-
-	return nil
 }
 
 func (b *broadcaster) Messages() []int {
 	return b.records.Snapshot()
+}
+
+func (b *broadcaster) acknowledge(deliveryID int64) {
+	b.acknowledgements.confirm(deliveryID)
 }
 
 type safeRecord struct {
