@@ -82,5 +82,9 @@ func (t *topology) Set(nodes map[string][]string) {
 func (t *topology) Neighbors(nodeID string) []string {
 	t.lock.RLock()
 	defer t.lock.RUnlock()
-	return append([]string(nil), t.nodes[nodeID]...)
+
+	neighbors := t.nodes[nodeID]
+	result := make([]string, len(neighbors))
+	copy(result, neighbors)
+	return result
 }
