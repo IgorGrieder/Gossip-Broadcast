@@ -8,11 +8,10 @@ import (
 )
 
 type broadcaster struct {
-	node             *maelstrom.Node
-	ctx              context.Context
-	records          safeRecord
-	topology         topology
-	acknowledgements acknowledgements
+	node     *maelstrom.Node
+	ctx      context.Context
+	records  safeRecord
+	topology topology
 }
 
 func (b *broadcaster) SetTopology(nodes map[string][]string) {
@@ -34,10 +33,6 @@ func (b *broadcaster) Receive(message int, source string) {
 
 func (b *broadcaster) Messages() []int {
 	return b.records.Snapshot()
-}
-
-func (b *broadcaster) acknowledge(deliveryID int64) {
-	b.acknowledgements.confirm(deliveryID)
 }
 
 type safeRecord struct {

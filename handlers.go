@@ -21,20 +21,7 @@ func registerHandlers(node *maelstrom.Node, broadcast *broadcaster) {
 		}
 
 		broadcast.Receive(body.Message, msg.Src)
-		return node.Send(msg.Src, replicateResponse{
-			Type:       "replicate_ok",
-			DeliveryID: body.DeliveryID,
-		})
-	})
-
-	node.Handle("replicate_ok", func(msg maelstrom.Message) error {
-		body, err := decodeBody[replicateResponse](msg)
-		if err != nil {
-			return err
-		}
-
-		broadcast.acknowledge(body.DeliveryID)
-		return nil
+		return node.Reply(msg, replicateResponse{Type: "replicate_ok"})
 	})
 
 	node.Handle("read", func(msg maelstrom.Message) error {

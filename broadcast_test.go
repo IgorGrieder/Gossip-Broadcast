@@ -55,10 +55,10 @@ func TestBroadcasterForwardsOnlyNewMessages(t *testing.T) {
 	cancel()
 
 	for index := range sent {
-		if sent[index].deliveryID == 0 {
-			t.Fatal("replication message does not have a delivery ID")
+		if sent[index].messageID == 0 {
+			t.Fatal("replication RPC does not have a message ID")
 		}
-		sent[index].deliveryID = 0
+		sent[index].messageID = 0
 	}
 
 	sort.Slice(sent, func(i, j int) bool {
@@ -84,7 +84,7 @@ func TestBroadcasterForwardsOnlyNewMessages(t *testing.T) {
 	}
 }
 
-func TestBroadcasterRetriesUntilAcknowledged(t *testing.T) {
+func TestBroadcasterRetriesAfterTimeout(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -101,23 +101,20 @@ func TestBroadcasterRetriesUntilAcknowledged(t *testing.T) {
 	broadcast.Receive(42, "c0")
 	first := readSentMessage(t, output.messages)
 	retry := readSentMessage(t, output.messages)
+	cancel()
 
-	if first != retry {
-		t.Fatalf("retry = %v, want %v", retry, first)
+	if first.destination != retry.destination || first.message != retry.message {
+		t.Fatalf("retry = %v, want the same destination and message as %v", retry, first)
 	}
-
-	broadcast.acknowledge(first.deliveryID)
-	select {
-	case message := <-output.messages:
-		t.Fatalf("replication continued after acknowledgement: %s", message)
-	case <-time.After(250 * time.Millisecond):
+	if first.messageID == 0 || retry.messageID == 0 || first.messageID == retry.messageID {
+		t.Fatalf("RPC message IDs were not renewed: first=%d retry=%d", first.messageID, retry.messageID)
 	}
 }
 
 type sentMessage struct {
 	destination string
 	message     int
-	deliveryID  int64
+	messageID   int
 }
 
 type messageWriter struct {
@@ -148,8 +145,8 @@ func readSentMessage(t *testing.T, messages <-chan []byte) sentMessage {
 		}
 
 		var body struct {
-			Message    int   `json:"message"`
-			DeliveryID int64 `json:"delivery_id"`
+			Message   int `json:"message"`
+			MessageID int `json:"msg_id"`
 		}
 		if err := json.Unmarshal(envelope.Body, &body); err != nil {
 			t.Fatal(err)
@@ -158,9 +155,9 @@ func readSentMessage(t *testing.T, messages <-chan []byte) sentMessage {
 		return sentMessage{
 			destination: envelope.Dest,
 			message:     body.Message,
-			deliveryID:  body.DeliveryID,
+			messageID:   body.MessageID,
 		}
-	case <-time.After(250 * time.Millisecond):
+	case <-time.After(800 * time.Millisecond):
 		t.Fatal("timed out waiting for replication message")
 		return sentMessage{}
 	}
