@@ -1,20 +1,15 @@
 package main
 
-import "sync"
+import (
+	"sync"
 
-type messageSender interface {
-	ID() string
-	Send(destination string, body any) error
-}
+	maelstrom "github.com/jepsen-io/maelstrom/demo/go"
+)
 
 type broadcaster struct {
-	sender   messageSender
+	node     *maelstrom.Node
 	records  safeRecord
 	topology topology
-}
-
-func newBroadcaster(sender messageSender) *broadcaster {
-	return &broadcaster{sender: sender}
 }
 
 func (b *broadcaster) SetTopology(nodes map[string][]string) {
@@ -26,11 +21,11 @@ func (b *broadcaster) Receive(message int, source string) error {
 		return nil
 	}
 
-	for _, neighbor := range b.topology.Neighbors(b.sender.ID()) {
+	for _, neighbor := range b.topology.Neighbors(b.node.ID()) {
 		if neighbor == source {
 			continue
 		}
-		if err := b.sender.Send(neighbor, replicateRequest{
+		if err := b.node.Send(neighbor, replicateRequest{
 			Type:    "replicate",
 			Message: message,
 		}); err != nil {

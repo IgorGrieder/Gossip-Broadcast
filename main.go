@@ -8,7 +8,7 @@ import (
 
 func main() {
 	node := maelstrom.NewNode()
-	broadcast := newBroadcaster(node)
+	broadcast := &broadcaster{node: node}
 	registerHandlers(node, broadcast)
 
 	if err := node.Run(); err != nil {
