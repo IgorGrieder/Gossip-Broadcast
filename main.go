@@ -9,10 +9,7 @@ import (
 
 func main() {
 	node := maelstrom.NewNode()
-	broadcast := &broadcaster{
-		node: node,
-		ctx:  context.Background(),
-	}
+	broadcast := newBroadcaster(node, context.Background())
 	registerHandlers(node, broadcast)
 
 	if err := node.Run(); err != nil {

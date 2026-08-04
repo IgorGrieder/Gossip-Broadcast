@@ -9,7 +9,7 @@ func registerHandlers(node *maelstrom.Node, broadcast *broadcaster) {
 			return err
 		}
 
-		broadcast.Receive(body.Message, msg.Src)
+		broadcast.Broadcast(body.Message)
 
 		return node.Reply(msg, broadcastResponse{Type: "broadcast_ok"})
 	})
@@ -20,7 +20,7 @@ func registerHandlers(node *maelstrom.Node, broadcast *broadcaster) {
 			return err
 		}
 
-		broadcast.Receive(body.Message, msg.Src)
+		broadcast.ReceiveReplication(body.Message)
 		return node.Reply(msg, replicateResponse{Type: "replicate_ok"})
 	})
 
@@ -36,12 +36,10 @@ func registerHandlers(node *maelstrom.Node, broadcast *broadcaster) {
 	})
 
 	node.Handle("topology", func(msg maelstrom.Message) error {
-		body, err := decodeBody[topologyRequest](msg)
+		_, err := decodeBody[topologyRequest](msg)
 		if err != nil {
 			return err
 		}
-
-		broadcast.SetTopology(body.Topology)
 
 		return node.Reply(msg, topologyResponse{Type: "topology_ok"})
 	})
