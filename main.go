@@ -11,12 +11,21 @@ import (
 type safeRecord struct {
 	lock    sync.RWMutex
 	numbers []int
+	seen    map[int]struct{}
 }
 
-func (s *safeRecord) Append(number int) {
+func (s *safeRecord) AddIfNew(number int) bool {
 	s.lock.Lock()
 	defer s.lock.Unlock()
+	if s.seen == nil {
+		s.seen = make(map[int]struct{})
+	}
+	if _, exists := s.seen[number]; exists {
+		return false
+	}
+	s.seen[number] = struct{}{}
 	s.numbers = append(s.numbers, number)
+	return true
 }
 
 func (s *safeRecord) Snapshot() []int {
@@ -38,6 +47,12 @@ func (s *safeMap) AddNodes(nodes map[string][]string) {
 	s.nodeMap = nodes
 }
 
+func (s *safeMap) Neighbors(nodeID string) []string {
+	s.lock.RLock()
+	defer s.lock.RUnlock()
+	return append([]string(nil), s.nodeMap[nodeID]...)
+}
+
 type broadcastRequest struct {
 	Type    string `json:"type"`
 	Message int    `json:"message"`
@@ -50,6 +65,11 @@ type readRequest struct {
 type topologyRequest struct {
 	Type     string              `json:"type"`
 	Topology map[string][]string `json:"topology"`
+}
+
+type replicateRequest struct {
+	Type    string `json:"type"`
+	Message int    `json:"message"`
 }
 
 type broadcastResponse struct {
@@ -71,6 +91,37 @@ func decodeBody[T any](msg maelstrom.Message) (T, error) {
 	return body, err
 }
 
+type messageSender interface {
+	ID() string
+	Send(destination string, body any) error
+}
+
+func propagateMessage(
+	sender messageSender,
+	records *safeRecord,
+	topology *safeMap,
+	message int,
+	source string,
+) error {
+	if !records.AddIfNew(message) {
+		return nil
+	}
+
+	for _, neighbor := range topology.Neighbors(sender.ID()) {
+		if neighbor == source {
+			continue
+		}
+		if err := sender.Send(neighbor, replicateRequest{
+			Type:    "replicate",
+			Message: message,
+		}); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
 func main() {
 	n := maelstrom.NewNode()
 
@@ -84,9 +135,20 @@ func main() {
 			return err
 		}
 
-		records.Append(body.Message)
+		if err := propagateMessage(n, records, nodes, body.Message, msg.Src); err != nil {
+			return err
+		}
 
 		return n.Reply(msg, broadcastResponse{Type: "broadcast_ok"})
+	})
+
+	n.Handle("replicate", func(msg maelstrom.Message) error {
+		body, err := decodeBody[replicateRequest](msg)
+		if err != nil {
+			return err
+		}
+
+		return propagateMessage(n, records, nodes, body.Message, msg.Src)
 	})
 
 	n.Handle("read", func(msg maelstrom.Message) error {
