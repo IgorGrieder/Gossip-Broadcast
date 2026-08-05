@@ -21,8 +21,8 @@ type topologyRequest struct {
 }
 
 type replicateRequest struct {
-	Type    string `json:"type"`
-	Message int    `json:"message"`
+	Type     string `json:"type"`
+	Messages []int  `json:"messages"`
 }
 
 type broadcastResponse struct {

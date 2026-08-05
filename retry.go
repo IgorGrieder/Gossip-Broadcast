@@ -12,13 +12,13 @@ const (
 	replicationTimeout = 500 * time.Millisecond
 )
 
-func (b *broadcaster) replicate(neighbor string, message int) {
+func (b *broadcaster) replicate(neighbor string, messages []int) {
 	delay := initialRetryDelay
 	for {
 		ctx, cancel := context.WithTimeout(b.ctx, replicationTimeout)
 		_, err := b.node.SyncRPC(ctx, neighbor, replicateRequest{
-			Type:    "replicate",
-			Message: message,
+			Type:     "replicate",
+			Messages: messages,
 		})
 		cancel()
 

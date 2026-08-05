@@ -3,21 +3,31 @@ package main
 import (
 	"context"
 	"sync"
+	"time"
 
 	maelstrom "github.com/jepsen-io/maelstrom/demo/go"
+)
+
+const (
+	batchSize = 4
+	batchWait = 200 * time.Millisecond
 )
 
 type broadcaster struct {
 	node    *maelstrom.Node
 	ctx     context.Context
 	records safeRecord
+	pending chan int
 }
 
 func newBroadcaster(node *maelstrom.Node, ctx context.Context) *broadcaster {
-	return &broadcaster{
-		node: node,
-		ctx:  ctx,
+	broadcast := &broadcaster{
+		node:    node,
+		ctx:     ctx,
+		pending: make(chan int, batchSize),
 	}
+	go broadcast.runBatcher()
+	return broadcast
 }
 
 func (b *broadcaster) Broadcast(message int) {
@@ -25,35 +35,55 @@ func (b *broadcaster) Broadcast(message int) {
 		return
 	}
 
-	centerID := b.centerID()
-	if b.node.ID() != centerID {
-		go b.replicate(centerID, message)
-		return
-	}
-
-	b.replicateFromCenter(message, "")
-}
-
-func (b *broadcaster) ReceiveReplication(message int, source string) {
-	if !b.records.Add(message) {
-		return
-	}
-
-	if b.node.ID() == b.centerID() {
-		b.replicateFromCenter(message, source)
+	select {
+	case b.pending <- message:
+	case <-b.ctx.Done():
 	}
 }
 
-func (b *broadcaster) centerID() string {
-	return b.node.NodeIDs()[0]
+func (b *broadcaster) ReceiveReplication(messages []int) {
+	for _, message := range messages {
+		b.records.Add(message)
+	}
 }
 
-func (b *broadcaster) replicateFromCenter(message int, source string) {
+func (b *broadcaster) runBatcher() {
+	for {
+		batch := make([]int, 0, batchSize)
+
+		select {
+		case message := <-b.pending:
+			batch = append(batch, message)
+		case <-b.ctx.Done():
+			return
+		}
+
+		timer := time.NewTimer(batchWait)
+
+	collect:
+		for len(batch) < batchSize {
+			select {
+			case message := <-b.pending:
+				batch = append(batch, message)
+			case <-timer.C:
+				break collect
+			case <-b.ctx.Done():
+				timer.Stop()
+				return
+			}
+		}
+
+		timer.Stop()
+		b.fanOut(batch)
+	}
+}
+
+func (b *broadcaster) fanOut(batch []int) {
 	for _, nodeID := range b.node.NodeIDs() {
-		if nodeID == b.node.ID() || nodeID == source {
+		if nodeID == b.node.ID() {
 			continue
 		}
-		go b.replicate(nodeID, message)
+		go b.replicate(nodeID, batch)
 	}
 }
 
