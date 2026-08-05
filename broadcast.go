@@ -10,7 +10,7 @@ import (
 
 const (
 	batchSize = 4
-	batchWait = 200 * time.Millisecond
+	batchWait = 500 * time.Millisecond
 )
 
 type broadcaster struct {
