@@ -25,16 +25,36 @@ func (b *broadcaster) Broadcast(message int) {
 		return
 	}
 
+	centerID := b.centerID()
+	if b.node.ID() != centerID {
+		go b.replicate(centerID, message)
+		return
+	}
+
+	b.replicateFromCenter(message, "")
+}
+
+func (b *broadcaster) ReceiveReplication(message int, source string) {
+	if !b.records.Add(message) {
+		return
+	}
+
+	if b.node.ID() == b.centerID() {
+		b.replicateFromCenter(message, source)
+	}
+}
+
+func (b *broadcaster) centerID() string {
+	return b.node.NodeIDs()[0]
+}
+
+func (b *broadcaster) replicateFromCenter(message int, source string) {
 	for _, nodeID := range b.node.NodeIDs() {
-		if nodeID == b.node.ID() {
+		if nodeID == b.node.ID() || nodeID == source {
 			continue
 		}
 		go b.replicate(nodeID, message)
 	}
-}
-
-func (b *broadcaster) ReceiveReplication(message int) {
-	b.records.Add(message)
 }
 
 func (b *broadcaster) Messages() []int {

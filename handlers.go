@@ -20,7 +20,7 @@ func registerHandlers(node *maelstrom.Node, broadcast *broadcaster) {
 			return err
 		}
 
-		broadcast.ReceiveReplication(body.Message)
+		broadcast.ReceiveReplication(body.Message, msg.Src)
 		return node.Reply(msg, replicateResponse{Type: "replicate_ok"})
 	})
 
